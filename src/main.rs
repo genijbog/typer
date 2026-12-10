@@ -1,6 +1,6 @@
 use crate::config::{Config, Mode, load_config};
-use crate::textarea::{AppWidget, AppWidgetTheme};
-use crossterm::event::{Event, KeyCode, KeyEvent, read};
+use crate::textarea::{AppWidget, AppWidgetState, AppWidgetTheme};
+use crossterm::event::{Event, KeyCode, read};
 use rand::{self, RngExt};
 use ratatui::crossterm;
 use std::fs;
@@ -38,6 +38,11 @@ fn load_words(file_name: &Path) -> Vec<String> {
         .collect()
 }
 
+struct App<'a> {
+    widget: AppWidget<'a>,
+    widget_state: AppWidgetState,
+}
+
 fn main() -> anyhow::Result<()> {
     let config_path = Path::new("config.json");
 
@@ -54,12 +59,17 @@ fn main() -> anyhow::Result<()> {
     let mut term = ratatui::init();
 
     let gues = get_gues(&words, cfg.word_count, &cfg.mode);
-    let mut textarea = AppWidget::new(&gues, AppWidgetTheme::default());
+    let mut app = App {
+        widget: AppWidget::new(&gues, AppWidgetTheme::default()),
+        widget_state: AppWidgetState::default(),
+    };
 
-    term.draw(|frame| frame.render_widget(&textarea, frame.area()))?;
+    term.draw(|frame| {
+        frame.render_stateful_widget(&app.widget, frame.area(), &mut app.widget_state)
+    })?;
     let start_time = std::time::Instant::now();
     loop {
-        if textarea.is_finished() {
+        if app.widget.is_finished() {
             break;
         }
         match read()? {
@@ -67,13 +77,15 @@ fn main() -> anyhow::Result<()> {
                 if key.code == KeyCode::Esc {
                     break;
                 } else {
-                    textarea.handle_key(key);
+                    app.widget.handle_key(key);
                 }
             }
 
             _ => (),
         };
-        term.draw(|frame| frame.render_widget(&textarea, frame.area()))?;
+        term.draw(|frame| {
+            frame.render_stateful_widget(&app.widget, frame.area(), &mut app.widget_state)
+        })?;
     }
 
     let time = std::time::Instant::now() - start_time;

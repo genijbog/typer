@@ -3,7 +3,7 @@ use ratatui::{
     crossterm::event::{KeyCode, KeyEvent, KeyModifiers},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{self, Paragraph},
+    widgets::{self, Paragraph, StatefulWidget, Widget},
 };
 
 //TODO Serialize, Deserialize
@@ -39,6 +39,53 @@ pub struct AppWidget<'a> {
     theme: AppWidgetTheme,
     finished: bool,
     // line_start: cell::Cell<usize>,
+}
+
+pub struct AppWidgetState {
+    lines: Vec<usize>,
+    _area_width: u16,
+}
+
+impl Default for AppWidgetState {
+    fn default() -> Self {
+        AppWidgetState {
+            lines: Vec::new(),
+            _area_width: 0,
+        }
+    }
+}
+
+impl AppWidgetState {
+    fn update_lines(&mut self, target: &Vec<char>, area_width: u16) {
+        if self._area_width == area_width {
+            return;
+        } else {
+            self.lines.clear();
+
+            let mut start_view: usize = 0;
+
+            loop {
+                if target.len() < start_view + area_width as usize {
+                    break;
+                }
+
+                let current_view = &target[start_view..=start_view + area_width as usize];
+
+                match current_view.iter().rposition(|&ch| ch == ' ') {
+                    Some(x) => {
+                        start_view += x + 1;
+                        self.lines.push(start_view);
+                    }
+                    None => {
+                        self.lines.push(target.len());
+                        break;
+                    }
+                }
+            }
+
+            self._area_width = area_width;
+        }
+    }
 }
 
 impl<'a> AppWidget<'a> {
@@ -115,22 +162,26 @@ impl<'a> AppWidget<'a> {
             _ => (),
         }
     }
+
     fn finish(&mut self) {
         self.finished = true;
     }
 }
 
-impl widgets::Widget for AppWidget<'_> {
-    fn render(self, area: ratatui::prelude::Rect, buf: &mut Buffer)
+impl StatefulWidget for AppWidget<'_> {
+    type State = AppWidgetState;
+    fn render(self, area: ratatui::prelude::Rect, buf: &mut Buffer, state: &mut Self::State)
     where
         Self: Sized,
     {
-        (&self).render(area, buf);
+        (&self).render(area, buf, state);
     }
 }
 
-impl widgets::Widget for &AppWidget<'_> {
-    fn render(self, area: ratatui::prelude::Rect, buf: &mut Buffer)
+impl StatefulWidget for &AppWidget<'_> {
+    type State = AppWidgetState;
+
+    fn render(self, area: ratatui::prelude::Rect, buf: &mut Buffer, state: &mut Self::State)
     where
         Self: Sized,
     {
@@ -138,27 +189,9 @@ impl widgets::Widget for &AppWidget<'_> {
             return;
         }
 
-        let mut lines: Vec<usize> = Vec::with_capacity(60);
+        state.update_lines(&self.target, area.width);
 
-        lines.push(0);
-
-        let mut start_view: usize = 0;
-
-        'label: loop {
-            if self.target.len() < start_view + area.width as usize {
-                break;
-            }
-            let current_view = &self.target[start_view..=start_view + area.width as usize];
-            for (i, ch) in current_view.iter().enumerate().rev() {
-                if *ch == ' ' {
-                    start_view = start_view + i + 1;
-                    lines.push(start_view);
-                    continue 'label;
-                }
-            }
-        }
-
-        let view_start = match lines.iter().rfind(|index| **index < self.cursor) {
+        let view_start = match state.lines.iter().rfind(|index| **index < self.cursor) {
             Some(x) => *x,
             None => 0,
         };
